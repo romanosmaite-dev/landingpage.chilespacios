@@ -170,6 +170,20 @@ async function responderAlCliente({ apiKey, remitente, destino, nombre, email, t
 }
 
 module.exports = async function handler(req, res) {
+  // Diagnostico: un GET informa si el envio esta configurado, sin revelar
+  // la clave ni ningun dato. Sirve para saber por que no sale un correo.
+  if (req.method === 'GET') {
+    const hayClave = Boolean(process.env.RESEND_API_KEY);
+    const remitenteActual = process.env.MAIL_FROM || REMITENTE_POR_DEFECTO;
+    const dominioPropio = !/resend\.dev/i.test(remitenteActual);
+    return res.status(200).json({
+      servicio: 'cotizacion',
+      avisoAVentas: hayClave,                   // requiere RESEND_API_KEY
+      respuestaAutomatica: hayClave && dominioPropio, // requiere ademas MAIL_FROM
+      remitenteEsDeDominioPropio: dominioPropio
+    });
+  }
+
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Metodo no permitido.' });
