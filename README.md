@@ -349,6 +349,32 @@ proyecto sigue sin `package.json` ni `node_modules`.
 - Si algo falla, lo registra en los logs de Vercel y devuelve un mensaje genérico,
   sin exponer detalles internos.
 
+### Respuesta automática al cliente
+
+Después de avisarte a ti, la función **le responde sola al cliente**, con su nombre
+de pila y un texto distinto según lo que haya consultado:
+
+| Consulta | Qué recibe |
+|---|---|
+| Minibodega 7, 14 o 28 m² | Los tres valores en UF + IVA y el aviso de que las unidades chicas tienen alta rotación |
+| Bodega industrial (240–3.000 m² o próxima etapa) | Acuse de recibo, sin precios, indicando que se cotiza caso a caso |
+
+Ambas versiones cierran con el número de ventas y la firma de Chilespacios.
+El `reply_to` va a `contactochilespacios@gmail.com`, así que si el cliente responde
+ese correo, te llega a ti.
+
+⚠️ **Requiere `MAIL_FROM` con el dominio verificado.** El remitente de pruebas
+(`onboarding@resend.dev`) solo puede escribirle al dueño de la cuenta, nunca a un
+cliente. Mientras `MAIL_FROM` no esté configurado, la función **omite** la respuesta
+automática y lo anota en los logs de Vercel; el aviso a ventas sigue llegando igual.
+
+Para activarla: verifica `chilespacios.cl` en Resend y agrega en Vercel la variable
+`MAIL_FROM` con el valor `Chilespacios <cotizaciones@chilespacios.cl>`.
+
+El texto está en `api/cotizacion.js`, dentro de la función `responderAlCliente`.
+Los precios aparecen en dos sitios de esa función (la versión en texto plano y la
+versión HTML): si cambian, hay que actualizar los dos.
+
 ---
 
 ## 12. Publicación: GitHub + Vercel

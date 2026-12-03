@@ -33,6 +33,142 @@ function esEmailValido(valor) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(valor || '').trim());
 }
 
+// Primer nombre, con la inicial en mayuscula: "juan pino" -> "Juan"
+function primerNombre(valor) {
+  const p = String(valor || '').trim().split(/\s+/)[0] || '';
+  return p ? p.charAt(0).toUpperCase() + p.slice(1).toLowerCase() : '';
+}
+
+function enviarCorreo(apiKey, payload) {
+  return fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(payload)
+  });
+}
+
+/**
+ * Responde automaticamente al cliente que acaba de cotizar.
+ *
+ * Si consulta por una minibodega, incluye los valores y la advertencia de
+ * disponibilidad; si consulta por bodega industrial, acusa recibo sin
+ * precios, porque esos se cotizan caso a caso.
+ *
+ * Nunca interrumpe el flujo: cualquier fallo queda en los logs de Vercel.
+ */
+async function responderAlCliente({ apiKey, remitente, destino, nombre, email, tipo }) {
+  // El remitente de pruebas de Resend solo puede escribirle al dueno de la
+  // cuenta, asi que la respuesta automatica se omite hasta que MAIL_FROM
+  // apunte a un dominio verificado.
+  if (/resend\.dev/i.test(remitente)) {
+    console.warn('Respuesta automatica omitida: MAIL_FROM sigue en el dominio de pruebas de Resend.');
+    return;
+  }
+
+  const trato = primerNombre(nombre);
+  const esMinibodega = /minibodega/i.test(tipo);
+
+  const bloqueTexto = esMinibodega
+    ? [
+        'Con respecto a tu consulta, te comparto los valores mensuales de nuestras minibodegas:',
+        '',
+        '- Minibodega de 7 m2: 2,7 UF + IVA',
+        '- Minibodega de 14 m2: 4 UF + IVA',
+        '- Minibodega de 28 m2: 6 UF + IVA',
+        '',
+        'Te recomendamos contactarnos para conocer la disponibilidad, ya que las bodegas',
+        'de menor tamano tienen alta rotacion y no siempre hay unidades libres.'
+      ].join('\n')
+    : [
+        'Con respecto a tu consulta por bodegas industriales, te contactaremos a la brevedad',
+        'con una propuesta segun la superficie que necesitas. Contamos con espacios',
+        'modulables de 240 a 3.000 m2, con altura de hombro de 7 metros y posibilidad de',
+        'habilitar oficinas en el interior.'
+      ].join('\n');
+
+  const filasPrecio = [
+    ['Minibodega de 7 m&sup2;', '2,7 UF + IVA'],
+    ['Minibodega de 14 m&sup2;', '4 UF + IVA'],
+    ['Minibodega de 28 m&sup2;', '6 UF + IVA']
+  ];
+
+  const bloqueHtml = esMinibodega
+    ? `
+      <p>Con respecto a tu consulta, te comparto los valores mensuales de nuestras minibodegas:</p>
+      <table cellpadding="10" cellspacing="0" border="0" style="border-collapse:collapse;margin:16px 0">
+        ${filasPrecio.map(([medida, precio], i) => `
+          <tr style="background:${i % 2 ? '#ffffff' : '#f6f8f7'}">
+            <td style="border:1px solid #e5e7eb;font-weight:bold">${medida}</td>
+            <td style="border:1px solid #e5e7eb;white-space:nowrap">${precio}</td>
+          </tr>`).join('')}
+      </table>
+      <p>Te recomendamos contactarnos para conocer la disponibilidad, ya que las bodegas de
+      menor tama&ntilde;o tienen alta rotaci&oacute;n y no siempre hay unidades libres.</p>`
+    : `
+      <p>Con respecto a tu consulta por bodegas industriales, te contactaremos a la brevedad
+      con una propuesta seg&uacute;n la superficie que necesitas. Contamos con espacios
+      modulables de <strong>240 a 3.000 m&sup2;</strong>, con altura de hombro de 7 metros y
+      posibilidad de habilitar oficinas en el interior.</p>`;
+
+  const texto = [
+    `Hola ${trato},`,
+    '',
+    'Muchas gracias por contactarnos a traves de chilespacios.cl.',
+    '',
+    bloqueTexto,
+    '',
+    'Quedamos atentos por si necesitas mas informacion, coordinar una visita o reservar',
+    'tu espacio.',
+    '',
+    'Te dejamos el numero de Maite, encargada de ventas: +56 9 3186 0091',
+    '',
+    'Saludos cordiales,',
+    'Chilespacios - Bodegas y Logistica',
+    'Av. Balmaceda 6555, Valdivia',
+    'https://www.chilespacios.cl'
+  ].join('\n');
+
+  const html = `
+    <div style="font-family:Arial,Helvetica,sans-serif;color:#1f2937;max-width:600px;line-height:1.6">
+      <p>Hola ${escapar(trato)},</p>
+      <p>Muchas gracias por contactarnos a trav&eacute;s de
+        <a href="https://www.chilespacios.cl" style="color:#16803C">chilespacios.cl</a>.</p>
+      ${bloqueHtml}
+      <p>Quedamos atentos por si necesitas m&aacute;s informaci&oacute;n, coordinar una visita
+      o reservar tu espacio.</p>
+      <p>Te dejamos el n&uacute;mero de <strong>Maite</strong>, encargada de ventas:
+        <a href="tel:+56931860091" style="color:#16803C;font-weight:bold">+56 9 3186 0091</a></p>
+      <p style="margin-top:24px">Saludos cordiales,</p>
+      <p style="margin:0;font-weight:bold;color:#16803C">Chilespacios &mdash; Bodegas y Log&iacute;stica</p>
+      <p style="margin:4px 0 0;font-size:13px;color:#6b7280">
+        Av. Balmaceda 6555, Valdivia<br>
+        <a href="https://www.chilespacios.cl" style="color:#6b7280">www.chilespacios.cl</a>
+      </p>
+    </div>`;
+
+  try {
+    const r = await enviarCorreo(apiKey, {
+      from: remitente,
+      to: [email],
+      reply_to: destino,        // si el cliente responde, le llega a ventas
+      subject: esMinibodega
+        ? 'Chilespacios: valores y disponibilidad de minibodegas'
+        : 'Chilespacios: recibimos tu solicitud',
+      html: html,
+      text: texto
+    });
+    if (!r.ok) {
+      const detalle = await r.text().catch(() => '');
+      console.error('Respuesta automatica no enviada:', r.status, detalle);
+    }
+  } catch (err) {
+    console.error('Respuesta automatica fallo:', err && err.message);
+  }
+}
+
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -111,20 +247,13 @@ module.exports = async function handler(req, res) {
   const texto = filas.map(([etiqueta, valor]) => `${etiqueta}: ${valor}`).join('\n');
 
   try {
-    const respuesta = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        from: remitente,
-        to: [destino],
-        reply_to: email,          // responder el correo le escribe al cliente
-        subject: asunto,
-        html: html,
-        text: texto
-      })
+    const respuesta = await enviarCorreo(apiKey, {
+      from: remitente,
+      to: [destino],
+      reply_to: email,          // responder el correo le escribe al cliente
+      subject: asunto,
+      html: html,
+      text: texto
     });
 
     if (!respuesta.ok) {
@@ -132,10 +261,15 @@ module.exports = async function handler(req, res) {
       console.error('Resend respondio', respuesta.status, detalle);
       return res.status(502).json({ error: 'No pudimos enviar el correo en este momento.' });
     }
-
-    return res.status(200).json({ success: true });
   } catch (err) {
     console.error('Fallo al contactar Resend:', err && err.message);
     return res.status(502).json({ error: 'No pudimos enviar el correo en este momento.' });
   }
+
+  // Respuesta automatica al cliente. Va despues del aviso a ventas y en su
+  // propio try: si falla, la cotizacion igual se dio por recibida, porque lo
+  // critico es que el aviso llegue a ventas.
+  await responderAlCliente({ apiKey, remitente, destino, nombre, email, tipo });
+
+  return res.status(200).json({ success: true });
 };
